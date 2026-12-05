@@ -1,0 +1,2 @@
+- Full Material 3 UI overhaul across Vault and Settings screens.
+- Fixed weak-password filter, count badge, and Security Audit StrengthLevel evaluation.

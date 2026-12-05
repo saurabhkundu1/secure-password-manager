@@ -65,6 +65,11 @@ android {
             "SetTextI18n"
         ]
     }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
 }
 
 dependencies {
