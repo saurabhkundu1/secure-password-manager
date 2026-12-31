@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.text.format.DateUtils
+import android.util.Base64
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -43,7 +44,7 @@ import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
-import java.util.Base64
+import java.util.Base64 as JavaBase64
 import java.util.Objects
 
 class SettingsActivity : BaseLockActivity() {
@@ -73,6 +74,7 @@ class SettingsActivity : BaseLockActivity() {
 
     private lateinit var toggleThemeMode: MaterialButtonToggleGroup
     private var isRestoringThemeMode = false
+    private var updatingSwitch = false
     private lateinit var llColorPalette: GridLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,7 +105,11 @@ class SettingsActivity : BaseLockActivity() {
         val btnChangeCode: View = findViewById(R.id.btnChangeCode)
         btnLockVault = findViewById(R.id.btnLockVault)
         findViewById<View>(R.id.btnAutofill).setOnClickListener {
-            startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, "package:$packageName".toUri()))
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, "package:$packageName".toUri()))
+            }.onFailure {
+                Toast.makeText(this, "Cannot open Autofill settings", Toast.LENGTH_SHORT).show()
+            }
         }
 
         // Theme controls
@@ -127,8 +133,7 @@ class SettingsActivity : BaseLockActivity() {
         val tvSwipeLeftValue: TextView = findViewById(R.id.tvSwipeLeftValue)
 
         // Set initial switch state
-        val fingerprintEnabled = prefs.getBoolean("fingerprint_enabled", false)
-        switchFingerprint.isChecked = fingerprintEnabled
+        switchFingerprint.isChecked = prefs.getBoolean("fingerprint_enabled", false)
 
         // Update last code time
         val lastTime = prefs.getLong("last_code_time", 0)
@@ -152,34 +157,54 @@ class SettingsActivity : BaseLockActivity() {
 
         // Fingerprint toggle listener
         switchFingerprint.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingSwitch) return@setOnCheckedChangeListener
+            val fingerprintEnabled = prefs.getBoolean("fingerprint_enabled", false)
             if (isChecked && !fingerprintEnabled) {
                 showMasterCodePrompt("enable fingerprint") {
-                    try {
-                        if (!vaultManager.isUnlocked() && VaultManager.globalKey == null) {
-                            Toast.makeText(this, "Vault not unlocked", Toast.LENGTH_SHORT).show()
-                            switchFingerprint.isChecked = false
-                            return@showMasterCodePrompt
-                        }
-                        val key = vaultManager.getCurrentKey()
-                        if (key == null) {
-                            Toast.makeText(this, "Key not available", Toast.LENGTH_SHORT).show()
-                            switchFingerprint.isChecked = false
-                            return@showMasterCodePrompt
-                        }
-                        val encryptedKey = BiometricHelper.encryptKeyWithBiometric(key.encoded)
-                        prefs.edit {
-                            putBoolean("fingerprint_enabled", true)
-                            putString("encrypted_vault_key", encryptedKey)
-                            putLong("last_code_time", System.currentTimeMillis())
-                        }
-                        Toast.makeText(this, "Fingerprint enabled", Toast.LENGTH_SHORT).show()
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Fingerprint setup failed", e)
-                        Toast.makeText(this, "Failed: " + e.message, Toast.LENGTH_LONG).show()
+                    if (!vaultManager.isUnlocked() && VaultManager.globalKey == null) {
+                        Toast.makeText(this, "Vault not unlocked", Toast.LENGTH_SHORT).show()
+                        updatingSwitch = true
                         switchFingerprint.isChecked = false
+                        updatingSwitch = false
+                        return@showMasterCodePrompt
                     }
+                    val key = vaultManager.getCurrentKey()
+                    if (key == null) {
+                        Toast.makeText(this, "Key not available", Toast.LENGTH_SHORT).show()
+                        updatingSwitch = true
+                        switchFingerprint.isChecked = false
+                        updatingSwitch = false
+                        return@showMasterCodePrompt
+                    }
+                    BiometricHelper.encryptKeyWithBiometric(
+                        activity = this,
+                        rawKey = key.encoded,
+                        onSuccess = { encrypted: ByteArray ->
+                            prefs.edit {
+                                putBoolean("fingerprint_enabled", true)
+                                putString(
+                                    "encrypted_vault_key",
+                                    Base64.encodeToString(encrypted, Base64.NO_WRAP)
+                                )
+                                putLong("last_code_time", System.currentTimeMillis())
+                            }
+                            Toast.makeText(this, "Fingerprint enabled", Toast.LENGTH_SHORT).show()
+                        },
+                        onError = { msg: String ->
+                            updatingSwitch = true
+                            switchFingerprint.isChecked = false
+                            updatingSwitch = false
+                            BiometricHelper.deleteKey()
+                            prefs.edit {
+                                putBoolean("fingerprint_enabled", false)
+                                remove("encrypted_vault_key")
+                            }
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        }
+                    )
                 }
             } else if (!isChecked && fingerprintEnabled) {
+                BiometricHelper.deleteKey()
                 prefs.edit {
                     putBoolean("fingerprint_enabled", false)
                     remove("encrypted_vault_key")
@@ -209,17 +234,23 @@ class SettingsActivity : BaseLockActivity() {
 
         btnGithub.setOnClickListener {
             val intent = Intent(Intent.ACTION_VIEW, "https://github.com/saurabhkundu1/secure-password-manager".toUri())
-            startActivity(intent)
+            runCatching { startActivity(intent) }.onFailure {
+                Toast.makeText(this, "No app available to open link", Toast.LENGTH_SHORT).show()
+            }
         }
 
         btnCheckUpdates.setOnClickListener {
             val intent = Intent(Intent.ACTION_VIEW, "https://github.com/saurabhkundu1/secure-password-manager/releases/latest".toUri())
-            startActivity(intent)
+            runCatching { startActivity(intent) }.onFailure {
+                Toast.makeText(this, "No app available to open link", Toast.LENGTH_SHORT).show()
+            }
         }
 
         btnSubmitFeedback.setOnClickListener {
             val intent = Intent(Intent.ACTION_VIEW, "https://github.com/saurabhkundu1/secure-password-manager/issues".toUri())
-            startActivity(intent)
+            runCatching { startActivity(intent) }.onFailure {
+                Toast.makeText(this, "No app available to open link", Toast.LENGTH_SHORT).show()
+            }
         }
 
         btnLockVault.setOnClickListener {
@@ -469,8 +500,20 @@ class SettingsActivity : BaseLockActivity() {
                 }
                 try {
                     vaultManager.changeMasterCode(oldCode, newCode)
-                    prefs.edit { putLong("last_code_time", System.currentTimeMillis()) }
-                    Toast.makeText(this, "Master code updated successfully", Toast.LENGTH_SHORT).show()
+                    BiometricHelper.deleteKey()
+                    prefs.edit {
+                        putBoolean("fingerprint_enabled", false)
+                        remove("encrypted_vault_key")
+                        putLong("last_code_time", System.currentTimeMillis())
+                    }
+                    updatingSwitch = true
+                    switchFingerprint.isChecked = false
+                    updatingSwitch = false
+                    Toast.makeText(
+                        this,
+                        "PIN changed. Re-enable biometric unlock with your new PIN.",
+                        Toast.LENGTH_LONG
+                    ).show()
                 } catch (e: Exception) {
                     Toast.makeText(this, "Failed to change code: " + e.message, Toast.LENGTH_SHORT).show()
                 }
@@ -504,8 +547,16 @@ class SettingsActivity : BaseLockActivity() {
     private var pendingBackupPassword: String? = null
 
     private fun onBackupFileCreated(uri: Uri?) {
-        if (uri == null || pendingBackupPassword == null) return
-        val pwd = pendingBackupPassword ?: return
+        if (uri == null) return
+        val pwd = pendingBackupPassword
+        if (pwd == null) {
+            Toast.makeText(
+                this,
+                "Export cancelled — please re-enter backup password and try again.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         pendingBackupPassword = null
 
         try {
@@ -523,7 +574,7 @@ class SettingsActivity : BaseLockActivity() {
             buffer.put(salt)
             buffer.put(encryptedVault.toByteArray(StandardCharsets.UTF_8))
 
-            val base64Backup = Base64.getEncoder().encodeToString(buffer.array())
+            val base64Backup = JavaBase64.getEncoder().encodeToString(buffer.array())
 
             checkNotNull(contentResolver.openOutputStream(uri)) { "Could not open the selected backup destination" }.use { os: OutputStream ->
                 os.write(base64Backup.toByteArray(StandardCharsets.UTF_8))
@@ -559,7 +610,7 @@ class SettingsActivity : BaseLockActivity() {
                         reader.forEachLine { line -> base64Data.append(line) }
                     }
 
-                    val fullBytes = Base64.getDecoder().decode(base64Data.toString())
+                    val fullBytes = JavaBase64.getDecoder().decode(base64Data.toString())
                     if (fullBytes.size < 17) {
                         Toast.makeText(this, "Invalid backup file format", Toast.LENGTH_SHORT).show()
                         return@setPositiveButton
@@ -576,8 +627,20 @@ class SettingsActivity : BaseLockActivity() {
                     val key = CryptoManager.deriveKey(pwd, salt)
                     val json = CryptoManager.decrypt(encryptedVault, key)
 
-                    val listType = object : TypeToken<MutableList<VaultItem>>() {}.type
-                    val imported: List<VaultItem> = Gson().fromJson(json, listType) ?: ArrayList()
+                    val listType = object : TypeToken<MutableList<VaultItem?>>() {}.type
+                    val rawImported: List<VaultItem?> = Gson().fromJson(json, listType) ?: ArrayList()
+                    val imported = rawImported
+                        .filterNotNull()
+                        .filter { item ->
+                            listOf<Any?>(
+                                item.id,
+                                item.website,
+                                item.username,
+                                item.password,
+                                item.notes,
+                                item.totpSecret
+                            ).all { it != null }
+                        }
 
                     vaultManager.mergeEntries(imported)
                     Toast.makeText(this, "Imported " + imported.size + " entries", Toast.LENGTH_SHORT).show()

@@ -2,7 +2,7 @@
 
 ## Current state
 
-The repository is public and has published direct-download APKs (`v1.0.1` and `v1.0.2`). Its release workflow signs with the GitHub Actions secret `SIGNING_KEY`; the Applify F-Droid repository distributes the same APK. The Applify workflow also uses this certificate for repository-index signing, and pins it for Skycast. Treat the private key as compromised. Its public SHA-256 certificate fingerprint is `DE62E0D386DB9B6FC616ADF6573F458AAC8D04F873007C73B8585FBEEF0960255`.
+The repository is public and has published direct-download APKs (`v1.0.1` and `v1.0.2`). Its release workflow signs with the GitHub Actions secret `SIGNING_KEY`; the Applify F-Droid repository distributes the same APK. The Applify workflow also uses this certificate for repository-index signing, and pins it for Skycast. Treat the private key as compromised. Its public SHA-256 certificate fingerprint is `DE62E0D386DB9B6FC616ADF6573F458AAC8D04F873007C73B8585FBEF0960255`.
 
 The working copy is fail-closed for releases signed by the exposed certificate. Secure Pass and Skycast retain their original package IDs and use separate replacement app keys; Applify uses a third replacement repository-index key. Existing installs must be uninstalled before installing the same package IDs signed with the new keys. The Applify Pages presentation remains untouched. Public GitHub history, releases, APK files and old signed repository indexes still exist and remain unsafe until an owner-approved migration removes or replaces them.
 

@@ -10,6 +10,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.charset.StandardCharsets
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.lang.reflect.Type
@@ -94,13 +95,25 @@ class VaultManager {
         // Load existing entries using old key
         val entries = loadEntries()
 
-        // Derive a new key with the new code (reusing the same salt)
-        val salt = loadSalt()
-        val newKey = CryptoManager.deriveKey(newCode, salt)
+        // Derive a new key with a fresh random salt (rolling back on failure)
+        val vaultFile = File(baseDir, VAULT_FILE)
+        val oldVaultContent = if (vaultFile.exists()) readFile(vaultFile) else null
+        val oldSalt = loadSalt()
+        val newSalt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val newKey = CryptoManager.deriveKey(newCode, newSalt)
 
-        writeEntries(entries, newKey)
-        currentKey = newKey
-        setGlobalKey(newKey)
+        try {
+            writeEntries(entries, newKey)
+            saveSalt(newSalt)
+            currentKey = newKey
+            setGlobalKey(newKey)
+        } catch (e: Exception) {
+            if (oldVaultContent != null) {
+                runCatching { writeFile(vaultFile, oldVaultContent) }
+            }
+            runCatching { saveSalt(oldSalt) }
+            throw e
+        }
     }
 
     // ---------- Vault Operations ----------
@@ -177,11 +190,18 @@ class VaultManager {
                 output.write(content.toByteArray(StandardCharsets.UTF_8))
                 output.fd.sync()
             }
-            Files.move(
-                tempFile.toPath(), file.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
+            try {
+                Files.move(
+                    tempFile.toPath(), file.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    tempFile.toPath(), file.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
         } finally {
             tempFile.delete()
         }

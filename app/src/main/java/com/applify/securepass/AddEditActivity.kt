@@ -39,12 +39,15 @@ class AddEditActivity : BaseLockActivity() {
     private lateinit var tvStrengthText: TextView
     private lateinit var chipGroupPresets: ChipGroup
     private lateinit var vaultManager: VaultManager
-    private var userCode: String? = null
     private var editingItemId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeHelper.applyTheme(this)
         super.onCreate(savedInstanceState)
+        if (VaultManager.globalKey == null) {
+            lockVault()
+            return
+        }
         enableEdgeToEdge()
         setContentView(R.layout.activity_add_edit)
 
@@ -67,7 +70,11 @@ class AddEditActivity : BaseLockActivity() {
         }
 
         vaultManager = VaultManager(this)
-        userCode = intent.getStringExtra("USER_CODE")
+        val activeKey = VaultManager.globalKey ?: run {
+            lockVault()
+            return
+        }
+        vaultManager.unlockWithKey(activeKey)
 
         etWebsite = findViewById(R.id.etWebsite)
         etUsername = findViewById(R.id.etUsername)
@@ -127,10 +134,11 @@ class AddEditActivity : BaseLockActivity() {
 
     private fun loadExistingItem(itemId: String) {
         try {
-            val code = userCode
-            if (!vaultManager.isUnlocked() && code != null) {
-                vaultManager.unlock(code)
+            if (!vaultManager.isUnlocked()) {
+                lockVault()
+                return
             }
+            var found = false
             for (item in vaultManager.loadEntries()) {
                 if (Objects.equals(item.id, itemId)) {
                     etWebsite.setText(item.website)
@@ -138,11 +146,18 @@ class AddEditActivity : BaseLockActivity() {
                     etPassword.setText(item.password)
                     etTotpSecret.setText(item.totpSecret)
                     etNotes.setText(item.notes)
+                    found = true
                     break
                 }
             }
+            if (!found) {
+                Toast.makeText(this, "Entry not found", Toast.LENGTH_SHORT).show()
+                finish()
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error loading existing item", e)
+            Toast.makeText(this, "Failed to load entry", Toast.LENGTH_SHORT).show()
+            finish()
         }
     }
 
@@ -167,9 +182,9 @@ class AddEditActivity : BaseLockActivity() {
         }
 
         try {
-            val code = userCode
-            if (!vaultManager.isUnlocked() && code != null) {
-                vaultManager.unlock(code)
+            if (!vaultManager.isUnlocked()) {
+                lockVault()
+                return
             }
             val entries = vaultManager.loadEntries()
 

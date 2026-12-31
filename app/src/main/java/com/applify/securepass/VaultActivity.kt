@@ -43,7 +43,6 @@ class VaultActivity : BaseLockActivity() {
     private lateinit var adapter: VaultAdapter
     private val entries: MutableList<VaultItem> = ArrayList()
     private val allEntries: MutableList<VaultItem> = ArrayList()
-    private var userCode: String? = null // may be null if unlocked via biometric
     private lateinit var btnAddFirst: Button
     private lateinit var tvVaultCount: TextView
     private lateinit var chipGroupFilter: ChipGroup
@@ -52,6 +51,10 @@ class VaultActivity : BaseLockActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeHelper.applyTheme(this)
         super.onCreate(savedInstanceState)
+        if (VaultManager.globalKey == null) {
+            lockVault()
+            return
+        }
         enableEdgeToEdge()
         setContentView(R.layout.activity_vault)
 
@@ -91,9 +94,7 @@ class VaultActivity : BaseLockActivity() {
 
         // Empty-state button click -> open AddEditActivity
         btnAddFirst.setOnClickListener {
-            val intent = Intent(this@VaultActivity, AddEditActivity::class.java)
-            intent.putExtra("USER_CODE", userCode)
-            startActivity(intent)
+            startActivity(Intent(this@VaultActivity, AddEditActivity::class.java))
         }
 
         // Setup RecyclerView
@@ -103,7 +104,6 @@ class VaultActivity : BaseLockActivity() {
             { item ->
                 // Edit entry
                 val intent = Intent(this@VaultActivity, AddEditActivity::class.java)
-                intent.putExtra("USER_CODE", userCode)
                 intent.putExtra("ITEM_ID", item.id)
                 startActivity(intent)
             },
@@ -140,37 +140,19 @@ class VaultActivity : BaseLockActivity() {
         // Swipe to delete / actions
         setupSwipeToDelete()
 
-        // Unlock the vault
-        val sessionKey: SecretKey? = VaultManager.globalKey
-        if (sessionKey != null) {
-            vaultManager.unlockWithKey(sessionKey)
-            userCode = null
-        } else {
-            userCode = intent.getStringExtra("USER_CODE")
-            val code = userCode
-            if (code != null) {
-                try {
-                    vaultManager.unlock(code)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Unlock failed", e)
-                    Toast.makeText(this, "Unlock failed", Toast.LENGTH_SHORT).show()
-                    finish()
-                    return
-                }
-            } else {
-                finish()
-                return
-            }
+        // Unlock the vault strictly from in-memory session key
+        val sessionKey: SecretKey = VaultManager.globalKey ?: run {
+            lockVault()
+            return
         }
+        vaultManager.unlockWithKey(sessionKey)
 
         // Load entries
         loadEntries()
 
         // FAB to add new entry
         fabAdd.setOnClickListener {
-            val intent = Intent(this@VaultActivity, AddEditActivity::class.java)
-            intent.putExtra("USER_CODE", userCode)
-            startActivity(intent)
+            startActivity(Intent(this@VaultActivity, AddEditActivity::class.java))
         }
     }
 
@@ -242,9 +224,9 @@ class VaultActivity : BaseLockActivity() {
 
     private fun saveAllAndRefresh() {
         try {
-            val code = userCode
-            if (!vaultManager.isUnlocked() && code != null) {
-                vaultManager.unlock(code)
+            if (!vaultManager.isUnlocked()) {
+                lockVault()
+                return
             }
             vaultManager.saveEntries(allEntries)
             loadEntries()
@@ -256,9 +238,9 @@ class VaultActivity : BaseLockActivity() {
 
     private fun deleteItem(item: VaultItem) {
         try {
-            val code = userCode
-            if (!vaultManager.isUnlocked() && code != null) {
-                vaultManager.unlock(code)
+            if (!vaultManager.isUnlocked()) {
+                lockVault()
+                return
             }
             allEntries.removeAll { i -> Objects.equals(i.id, item.id) }
             vaultManager.saveEntries(allEntries)
@@ -453,7 +435,6 @@ class VaultActivity : BaseLockActivity() {
                     5 -> { // Edit Entry
                         adapter.notifyItemChanged(position)
                         val intent = Intent(this@VaultActivity, AddEditActivity::class.java)
-                        intent.putExtra("USER_CODE", userCode)
                         intent.putExtra("ITEM_ID", item.id)
                         startActivity(intent)
                     }

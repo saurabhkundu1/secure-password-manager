@@ -6,6 +6,7 @@ import java.security.NoSuchAlgorithmException
 import java.security.SecureRandom
 import java.security.spec.InvalidKeySpecException
 import java.security.spec.KeySpec
+import java.util.Arrays
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
@@ -27,10 +28,20 @@ object CryptoManager {
         val iterations = 100_000
         val keyLength = 256
 
-        val spec: KeySpec = PBEKeySpec(userCode.toCharArray(), salt, iterations, keyLength)
+        val chars = userCode.toCharArray()
+        val spec = PBEKeySpec(chars, salt, iterations, keyLength)
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val keyBytes = factory.generateSecret(spec).encoded
-        return SecretKeySpec(keyBytes, "AES")
+        var keyBytes: ByteArray? = null
+        return try {
+            keyBytes = factory.generateSecret(spec).encoded
+            SecretKeySpec(keyBytes, "AES")
+        } finally {
+            spec.clearPassword()
+            Arrays.fill(chars, '\u0000')
+            if (keyBytes != null) {
+                Arrays.fill(keyBytes, 0.toByte())
+            }
+        }
     }
 
     /**
@@ -64,6 +75,7 @@ object CryptoManager {
     @Throws(Exception::class)
     fun decrypt(base64Ciphertext: String?, key: SecretKey?): String {
         val data = Base64.getDecoder().decode(base64Ciphertext)
+        require(data.size >= 28) { "Ciphertext too short" }
         val byteBuffer = ByteBuffer.wrap(data)
 
         val iv = ByteArray(12)

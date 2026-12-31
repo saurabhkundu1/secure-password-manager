@@ -38,7 +38,8 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled = false
+            minifyEnabled = true
+            shrinkResources = true
             // Dynamically assign signing config only if it was configured above
             if (signingConfigs.release.storeFile != null) {
                 signingConfig signingConfigs.release

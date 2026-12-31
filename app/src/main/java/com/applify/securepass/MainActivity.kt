@@ -3,8 +3,11 @@ package com.applify.securepass
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Base64
 import android.util.TypedValue
 import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -41,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeHelper.applyTheme(this)
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
 
@@ -206,8 +210,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     if (code == pendingCode) {
                         vaultManager.setupNewVault(code)
-                        // Reset 24-hour master code timer upon setup
-                        prefs.edit { putLong("last_code_time", System.currentTimeMillis()) }
+                        recordCodeUnlockTimestamp()
                         isSetupMode = false
                         tvInstruction.text = "Vault created! Now unlock."
                         pendingCode = ""
@@ -225,16 +228,29 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } else {
+                val waitMs = PinLockout.remainingLockoutMs(this)
+                if (waitMs > 0L) {
+                    val secs = (waitMs + 999L) / 1000L
+                    tvError.text = "Too many attempts. Try again in ${secs}s"
+                    tvError.visibility = View.VISIBLE
+                    enteredCode = ""
+                    updateDotDisplay()
+                    return
+                }
                 vaultManager.unlock(code)
-                // Automatically reset the 24-hour master code timer when entered successfully
-                prefs.edit { putLong("last_code_time", System.currentTimeMillis()) }
+                PinLockout.reset(this)
+                recordCodeUnlockTimestamp()
                 val intent = Intent(this@MainActivity, VaultActivity::class.java)
-                intent.putExtra("USER_CODE", code)
                 startActivity(intent)
                 finish()
             }
-        } catch (e: Exception) {
-            tvError.text = "Wrong code. Please try again."
+        } catch (_: Exception) {
+            val lockMs = PinLockout.recordFailure(this)
+            tvError.text = if (lockMs > 0L) {
+                "Wrong code. Locked for ${(lockMs + 999L) / 1000L}s"
+            } else {
+                "Wrong code. Please try again."
+            }
             tvError.visibility = View.VISIBLE
             enteredCode = ""
             updateDotDisplay()
@@ -242,17 +258,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun recordCodeUnlockTimestamp() {
+        prefs.edit {
+            putLong("last_code_time", System.currentTimeMillis())
+            putLong("last_code_elapsed", SystemClock.elapsedRealtime())
+        }
+    }
+
+    private fun isPinReauthRequired(): Boolean {
+        val lastWall = prefs.getLong("last_code_time", 0L)
+        val lastElapsed = prefs.getLong("last_code_elapsed", -1L)
+        val nowWall = System.currentTimeMillis()
+        val nowElapsed = SystemClock.elapsedRealtime()
+
+        val wallClockTampered = lastWall > 0L && nowWall < lastWall
+        val wallExpired = lastWall <= 0L || (nowWall - lastWall) >= TWENTY_FOUR_HOURS_MS
+        val monoExpired = lastElapsed >= 0L && nowElapsed >= lastElapsed &&
+            (nowElapsed - lastElapsed) >= TWENTY_FOUR_HOURS_MS
+        return wallClockTampered || wallExpired || monoExpired
+    }
+
     private fun checkBiometricStatus() {
         val biometricEnabled = prefs.getBoolean("fingerprint_enabled", false)
         val encryptedKey = prefs.getString("encrypted_vault_key", null)
-        val lastCodeTime = prefs.getLong("last_code_time", 0)
-        val currentTime = System.currentTimeMillis()
-        val TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000L
-        val isExpired = (currentTime - lastCodeTime) > TWENTY_FOUR_HOURS_MS
+        val isExpired = isPinReauthRequired()
 
-        if (biometricEnabled && encryptedKey != null) {
+        if (biometricEnabled && !encryptedKey.isNullOrBlank()) {
             if (isExpired) {
-                // 24-hour window expired -> require master code entry & auto-reset timer on successful entry
                 btnBiometric?.visibility = View.GONE
                 tvInstruction.text = "24h policy: Please enter 6-digit master code"
             } else {
@@ -264,17 +296,98 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun triggerBiometricUnlock(encryptedKey: String) {
-        BiometricHelper.decryptKeyWithBiometric(this, encryptedKey, object : BiometricHelper.BiometricAuthenticationCallback {
-            override fun onSuccess(decryptedKey: ByteArray) {
-                vaultManager.unlockWithKey(SecretKeySpec(decryptedKey, "AES"))
-                val intent = Intent(this@MainActivity, VaultActivity::class.java)
-                startActivity(intent)
+        val payload = runCatching { Base64.decode(encryptedKey, Base64.NO_WRAP) }.getOrNull()
+        if (payload == null) {
+            Toast.makeText(this, "Invalid biometric key. Please enter PIN.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        BiometricHelper.decryptKeyWithBiometric(
+            activity = this,
+            encryptedPayload = payload,
+            onSuccess = { keyBytes: ByteArray ->
+                val key = SecretKeySpec(keyBytes, "AES")
+                keyBytes.fill(0)
+                vaultManager.unlockWithKey(key)
+                startActivity(Intent(this@MainActivity, VaultActivity::class.java))
                 finish()
+            },
+            onError = { msg: String ->
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
             }
+        )
+    }
 
-            override fun onError(error: String?) {
-                Toast.makeText(this@MainActivity, "Biometric failed: $error", Toast.LENGTH_SHORT).show()
+    companion object {
+        private const val TWENTY_FOUR_HOURS_MS: Long = 24L * 60L * 60L * 1000L
+    }
+}
+
+internal object PinLockout {
+    private const val PREFS_NAME = "secure_pass_prefs"
+    private const val KEY_ATTEMPTS = "failed_pin_attempts"
+    private const val KEY_LOCKOUT_UNTIL_WALL = "lockout_until_ms"
+    private const val KEY_LOCKOUT_SET_WALL = "lockout_set_wall_ms"
+    private const val KEY_LOCKOUT_UNTIL_ELAPSED = "lockout_until_elapsed"
+    private const val KEY_LOCKOUT_DURATION = "lockout_duration_ms"
+    private const val FREE_ATTEMPTS = 3
+    private const val BASE_BACKOFF_MS = 30_000L
+    private const val MAX_BACKOFF_MS = 15L * 60L * 1000L
+
+    fun remainingLockoutMs(context: android.content.Context): Long {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        val untilWall = prefs.getLong(KEY_LOCKOUT_UNTIL_WALL, 0L)
+        if (untilWall <= 0L) return 0L
+
+        val setWall = prefs.getLong(KEY_LOCKOUT_SET_WALL, 0L)
+        val untilElapsed = prefs.getLong(KEY_LOCKOUT_UNTIL_ELAPSED, 0L)
+        val duration = prefs.getLong(KEY_LOCKOUT_DURATION, 0L)
+        val nowWall = System.currentTimeMillis()
+        val nowElapsed = SystemClock.elapsedRealtime()
+
+        val monoRemaining = if (untilElapsed > 0L && nowElapsed < untilElapsed) {
+            untilElapsed - nowElapsed
+        } else {
+            0L
+        }
+        val wallRemaining = if (setWall > 0L && nowWall < setWall) {
+            duration
+        } else {
+            (untilWall - nowWall).coerceAtLeast(0L)
+        }
+        return maxOf(monoRemaining, wallRemaining)
+    }
+
+    fun recordFailure(context: android.content.Context): Long {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        val attempts = prefs.getInt(KEY_ATTEMPTS, 0) + 1
+        val lockoutMs = if (attempts >= FREE_ATTEMPTS) {
+            val shift = (attempts - FREE_ATTEMPTS).coerceAtMost(5)
+            (BASE_BACKOFF_MS shl shift).coerceAtMost(MAX_BACKOFF_MS)
+        } else {
+            0L
+        }
+        val nowWall = System.currentTimeMillis()
+        val nowElapsed = SystemClock.elapsedRealtime()
+        prefs.edit {
+            putInt(KEY_ATTEMPTS, attempts)
+            if (lockoutMs > 0L) {
+                putLong(KEY_LOCKOUT_SET_WALL, nowWall)
+                putLong(KEY_LOCKOUT_UNTIL_WALL, nowWall + lockoutMs)
+                putLong(KEY_LOCKOUT_UNTIL_ELAPSED, nowElapsed + lockoutMs)
+                putLong(KEY_LOCKOUT_DURATION, lockoutMs)
             }
-        })
+        }
+        return lockoutMs
+    }
+
+    fun reset(context: android.content.Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        prefs.edit {
+            remove(KEY_ATTEMPTS)
+            remove(KEY_LOCKOUT_SET_WALL)
+            remove(KEY_LOCKOUT_UNTIL_WALL)
+            remove(KEY_LOCKOUT_UNTIL_ELAPSED)
+            remove(KEY_LOCKOUT_DURATION)
+        }
     }
 }

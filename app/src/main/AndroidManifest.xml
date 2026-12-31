@@ -190,9 +190,15 @@
             </intent-filter>
         </activity-alias>
 
-        <activity android:name=".VaultActivity" />
-        <activity android:name=".AddEditActivity" />
-        <activity android:name=".SettingsActivity" />
+        <activity
+            android:name=".VaultActivity"
+            android:exported="false" />
+        <activity
+            android:name=".AddEditActivity"
+            android:exported="false" />
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false" />
         <activity android:name=".AutofillUnlockActivity" android:exported="false" />
 
         <service

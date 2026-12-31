@@ -158,7 +158,7 @@
                 android:id="@+id/etTotpSecret"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:inputType="textCapCharacters|textNoSuggestions" />
+                android:inputType="textPassword|textNoSuggestions" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.textfield.TextInputLayout

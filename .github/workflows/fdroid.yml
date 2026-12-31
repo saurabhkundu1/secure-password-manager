@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$EXPECTED_SIGNER_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]]
-          [[ "${EXPECTED_SIGNER_SHA256^^}" != "DE62E0D386DB9B6FC616ADF6573F458AAC8D04F873007C73B8585FBEEF0960255" ]]
+          [[ "${EXPECTED_SIGNER_SHA256^^}" != "DE62E0D386DB9B6FC616ADF6573F458AAC8D04F873007C73B8585FBEF0960255" ]]
 
       - name: Set up JDK 21 with Gradle Cache
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
@@ -64,7 +64,7 @@ jobs:
           BUILD_TOOLS_DIR=$(ls -d $ANDROID_HOME/build-tools/* | tail -n 1)
           ACTUAL_PACKAGE=$("$BUILD_TOOLS_DIR/aapt" dump badging "$UNSIGNED_APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
           test "$ACTUAL_PACKAGE" = "com.applify.securepass"
-          "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$UNSIGNED_APK" app-release-aligned.apk
+          "$BUILD_TOOLS_DIR/zipalign" -v -P 16 4 "$UNSIGNED_APK" app-release-aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" sign --ks release.jks \
             --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$KEY_ALIAS" \
@@ -124,7 +124,7 @@ jobs:
           - **8 Custom Swipe Actions**: Configurable swipe gestures with fading color trails.
 
           ### Signing-key migration
-          This release keeps package ID `com.applify.securepass` and uses the replacement signing key. Export an encrypted vault backup, uninstall the previously installed copy, install this release, and import the backup.
+          This release keeps package ID \`com.applify.securepass\` and uses the replacement signing key. Export an encrypted vault backup, uninstall the previously installed copy, install this release, and import the backup.
 
           ---
 
@@ -132,7 +132,7 @@ jobs:
           - **File Name**: \`${APK_NAME}\`
           - **SHA-256 Checksum**: \`${SHA256}\`
           - **Minimum Android Version**: Android 8.0 (API 26)
-          - **Target Android Version**: Android 15 (API 35)
+          - **Target Android Version**: Android 17 (API 37)
 
           Download the signed \`.apk\` asset below to install directly on your Android device.
           EOF

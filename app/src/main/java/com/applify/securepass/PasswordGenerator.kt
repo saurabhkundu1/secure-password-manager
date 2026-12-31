@@ -33,8 +33,9 @@ object PasswordGenerator {
         if (omitConfusable) pool = pool.filterNot { it in CONFUSABLE }
 
         val random = SecureRandom()
-        val password = StringBuilder(length)
-        repeat(length) {
+        val safeLength = length.coerceIn(4, 128)
+        val password = StringBuilder(safeLength)
+        repeat(safeLength) {
             val index = random.nextInt(pool.length)
             password.append(pool[index])
         }

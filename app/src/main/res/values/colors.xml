@@ -1,18 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="white">#FFFFFFFF</color>
-    <color name="launcher_background">#101827</color>
-    <color name="launcher_background_onyx">#DCE0E5</color>
+    <color name="launcher_background">#0E1D24</color>
+    <color name="launcher_background_onyx">#E3E8EE</color>
 
-    <!-- Material 3 Neutral Surface Tokens -->
-    <color name="m3_surface">#F7F9FB</color>
-    <color name="m3_surface_container">#FFFFFF</color>
-    <color name="m3_surface_container_high">#EEF2F6</color>
-    <color name="m3_outline_variant">#DDE3EA</color>
-    <color name="m3_on_surface">#181C20</color>
-    <color name="m3_on_surface_variant">#5C6570</color>
-    <color name="m3_error_container">#FDECEC</color>
-    <color name="m3_on_error_container">#B3261E</color>
+    <!-- Material 3 Expressive Neutral Surface Tokens -->
+    <color name="m3_surface">#F6F9FC</color>
+    <color name="m3_surface_container_lowest">#FFFFFF</color>
+    <color name="m3_surface_container_low">#F0F5F9</color>
+    <color name="m3_surface_container">#EAF0F6</color>
+    <color name="m3_surface_container_high">#E1E9F0</color>
+    <color name="m3_surface_container_highest">#D8E2EC</color>
+    <color name="m3_outline">#707984</color>
+    <color name="m3_outline_variant">#C9D3DE</color>
+    <color name="m3_on_surface">#161C22</color>
+    <color name="m3_on_surface_variant">#4A5560</color>
+    <color name="m3_error_container">#FFDAD6</color>
+    <color name="m3_on_error_container">#410002</color>
 
     <!-- Palette Colors -->
     <color name="palette_teal_primary">#00897B</color>
